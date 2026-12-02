@@ -1,5 +1,6 @@
 from pathlib import Path
 import math
+import sys
 
 import numpy as np
 import tensorflow as tf
@@ -9,8 +10,11 @@ from tensorflow.keras import layers
 keras.utils.set_random_seed(42)
 tf.config.experimental.enable_op_determinism()
 
+TARGET_FPS = int(sys.argv[1]) if len(sys.argv) > 1 else 1
+SAMPLE_STRIDE = TARGET_FPS
+
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-DATA_DIR = PROJECT_ROOT / "data" / "prediction_train_1fps"
+DATA_DIR = PROJECT_ROOT / "data" / f"prediction_train_{TARGET_FPS}fps"
 RESULTS_DIR = PROJECT_ROOT / "results"
 RESULTS_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -26,14 +30,20 @@ def generate_sequences():
     for file_path in files:
         frames = np.load(file_path)
 
-        for i in range(len(frames) - SEQUENCE_LENGTH):
+        for i in range(0, len(frames) - SEQUENCE_LENGTH, SAMPLE_STRIDE):
             x = frames[i:i + SEQUENCE_LENGTH].astype(np.float32) / 255.0
             y = frames[i + SEQUENCE_LENGTH].astype(np.float32) / 255.0
 
             yield x[..., np.newaxis], y[..., np.newaxis]
 
 total_sequences = sum(
-    max(0, len(np.load(file_path, mmap_mode="r")) - SEQUENCE_LENGTH)
+    len(
+        range(
+            0,
+            max(0, len(np.load(file_path, mmap_mode="r")) - SEQUENCE_LENGTH),
+            SAMPLE_STRIDE
+        )
+    )
     for file_path in files
 )
 
@@ -112,8 +122,10 @@ model.compile(
 
 model.summary()
 
-print(f"Liczba nagrań: {len(files)}")
+print(f"FPS: {TARGET_FPS}")
 print(f"Długość sekwencji: {SEQUENCE_LENGTH}")
+print(f"Krok próbkowania treningowego: {SAMPLE_STRIDE}")
+print(f"Liczba nagrań: {len(files)}")
 print(f"Liczba sekwencji treningowych: {total_sequences}")
 print(f"Liczba batchy na epokę: {math.ceil(total_sequences / BATCH_SIZE)}")
 
@@ -122,7 +134,7 @@ model.fit(
     epochs=EPOCHS,
 )
 
-output_path = RESULTS_DIR / "convlstm_predictor_1fps_len5.keras"
+output_path = RESULTS_DIR / f"convlstm_predictor_{TARGET_FPS}fps_len5.keras"
 model.save(output_path)
 
 print(f"Model zapisany: {output_path}")
